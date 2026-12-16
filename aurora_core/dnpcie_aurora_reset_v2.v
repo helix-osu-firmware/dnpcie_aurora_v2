@@ -5,6 +5,10 @@
 // hotplug_wait_i is 48 bits, but we only use the middle 16 bits
 // which is pretty ideal, as it's an 0.3 ms tick.
 // So low bits are all 1, high bits are all 0.
+
+// init_clk = INITCLK
+// user_clk = AURCLK
+// buf_refclk = BUFREFCLK
 `define DLYFF #1
 module dnpcie_aurora_reset_v2( input        user_clk,
 			       input 	    init_clk,
@@ -36,14 +40,14 @@ module dnpcie_aurora_reset_v2( input        user_clk,
 			  .tcount_reached_o(exit_poweron));
 
    wire 			      buf_refclk_toggling;
-   (* ASYNC_REG = "TRUE" *)
+   (* ASYNC_REG = "TRUE", CUSTOM_CC_DST = "INITCLK" *)
    reg [1:0] 			      buf_refclk_toggling_initclk = {2{1'b0}};
 
    wire 			      user_clk_toggling;
-   (* ASYNC_REG = "TRUE" *)
+   (* ASYNC_REG = "TRUE", CUSTOM_CC_DST = "INITCLK" *)
    reg [1:0] 			      user_clk_toggling_initclk = {2{1'b0}};
 
-   (* ASYNC_REG = "TRUE" *)
+   (* ASYNC_REG = "TRUE", CUSTOM_CC_DST = "INITCLK" *)
    reg [1:0] 			      chan_reset_initclk = {2{1'b0}};			      
    
    reg 				      reset_toggling = 0;
@@ -52,9 +56,13 @@ module dnpcie_aurora_reset_v2( input        user_clk,
    reg 			          set_chan_reset = 0;
    wire 			      clear_chan_reset;
    
+   (* CUSTOM_CC_SRC = "INITCLK" *)
    reg                    clear_chan_reset_initclk = 0;
-   (* ASYNC_REG = "TRUE" *)
+   (* ASYNC_REG = "TRUE", CUSTOM_CC_SRC = "AURCLK", CUSTOM_CC_DST = "AURCLK" *)
    reg [1:0]              clear_chan_reset_userclk = {2{1'b0}};
+
+   (* ASYNC_REG = "TRUE", CUSTOM_CC_SRC = "INITCLK" *)
+   reg                    reset_is_busy = 0;
 
    // this is synchronous, so it can be combinatoric
    wire                   set_gt_reset;
@@ -68,8 +76,11 @@ module dnpcie_aurora_reset_v2( input        user_clk,
    wire 			      hp_reset_wait_reached;
    
    // Just... use primitives to make it more obvious.
+   (* CUSTOM_CC_SRC = "BUFREFCLK" *)
    FDCE u_bufrefclk_indicator(.D(1'b1),.C(buf_refclk),.CE(1'b1),.CLR(reset_toggling),.Q(buf_refclk_toggling));
+   (* CUSTOM_CC_SRC = "AURCLK" *)
    FDCE u_userclk_indicator(.D(1'b1),.C(user_clk),.CE(1'b1),.CLR(reset_toggling),.Q(user_clk_toggling));
+   (* CUSTOM_CC_SRC = "AURCLK" *)
    FDPE #(.INIT(1'b1)) u_chanreset(.D(1'b0),.C(user_clk),.CE(clear_chan_reset),.PRE(set_chan_reset),.Q(chan_reset));
    FDSE #(.INIT(1'b1)) u_gtreset(.D(1'b0),.C(init_clk),.CE(clear_gt_reset),.S(set_gt_reset),.Q(gt_reset));   
 							   
@@ -93,6 +104,9 @@ module dnpcie_aurora_reset_v2( input        user_clk,
    (* safe_fsm_state = "default_state" *)
    reg [FSM_BITS-1:0] state = POWERON;
    always @(posedge init_clk) begin
+      // just make this a little safer
+      reset_is_busy <= (state != READY);
+      
       // clear the toggling detectors
       reset_toggling <= (state == POWERON || state == POWERON_WAIT_0 || state == POWERON_WAIT_1 || state == RESET_WAIT_ONE_SECOND);
 
@@ -153,7 +167,7 @@ module dnpcie_aurora_reset_v2( input        user_clk,
    
    assign count_to_gt_reset = (state == RESET_WAIT_TO_GTRESET);
    assign count_to_hp_reset = (state == RESET_WAIT_ONE_SECOND);
-   assign reset_busy = (state != READY);
+   assign reset_busy = reset_is_busy;
    
    // gt_reset *starts* at 1, so we only need to set it during a live reset
    assign set_gt_reset = (state == RESET_WAIT_TO_GTRESET && gt_reset_wait_reached);
