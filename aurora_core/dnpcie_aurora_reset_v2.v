@@ -50,9 +50,11 @@ module dnpcie_aurora_reset_v2( input        user_clk,
    (* ASYNC_REG = "TRUE", CUSTOM_CC_DST = "INITCLK" *)
    reg [1:0] 			      chan_reset_initclk = {2{1'b0}};			      
    
+   (* CUSTOM_CC_SRC = "INITCLK" *)
    reg 				      reset_toggling = 0;
 
    // This is asynchronous, it **must** be registered.
+   (* CUSTOM_CC_SRC = "INITCLK" *)
    reg 			          set_chan_reset = 0;
    wire 			      clear_chan_reset;
    
@@ -76,11 +78,11 @@ module dnpcie_aurora_reset_v2( input        user_clk,
    wire 			      hp_reset_wait_reached;
    
    // Just... use primitives to make it more obvious.
-   (* CUSTOM_CC_SRC = "BUFREFCLK" *)
+   (* CUSTOM_CC_SRC = "BUFREFCLK", CUSTOM_CC_DST = "BUFREFCLK" *)
    FDCE u_bufrefclk_indicator(.D(1'b1),.C(buf_refclk),.CE(1'b1),.CLR(reset_toggling),.Q(buf_refclk_toggling));
-   (* CUSTOM_CC_SRC = "AURCLK" *)
+   (* CUSTOM_CC_SRC = "AURCLK", CUSTOM_CC_DST = "AURCLK" *)
    FDCE u_userclk_indicator(.D(1'b1),.C(user_clk),.CE(1'b1),.CLR(reset_toggling),.Q(user_clk_toggling));
-   (* CUSTOM_CC_SRC = "AURCLK" *)
+   (* CUSTOM_CC_SRC = "AURCLK", CUSTOM_CC_DST = "AURCLK" *)
    FDPE #(.INIT(1'b1)) u_chanreset(.D(1'b0),.C(user_clk),.CE(clear_chan_reset),.PRE(set_chan_reset),.Q(chan_reset));
    FDSE #(.INIT(1'b1)) u_gtreset(.D(1'b0),.C(init_clk),.CE(clear_gt_reset),.S(set_gt_reset),.Q(gt_reset));   
 							   
